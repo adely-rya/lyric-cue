@@ -3,20 +3,28 @@
 <head>
 <meta charset="utf-8">
 <title>歌詞出力</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<script src="fonts/fonts.js"></script>
 <style>
-  /* インストール済みならそれを、なければ fonts/ に置いたファイルを使う */
-  @font-face {
-    font-family: "叛逆明朝"; font-display: block;
-    src: local("叛逆明朝"), local("Hangyaku"), url("fonts/Hangyaku-G3rpg.ttf") format("truetype");
-  }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #00ff00; }
   body.live { cursor: none; }
-  #stage { position: fixed; inset: 0; }
+  /* 黒帯（16:9 → 21:9 など）。帯の高さ = 画面の高さから、その比率の絵の高さを引いた残りの半分 */
+  :root { --bar: 0px; --ratio: 2.3333; }
+  body.letterbox { --bar: max(0px, calc((100vh - 100vw / var(--ratio)) / 2)); }
+  .bar { position: fixed; left: 0; right: 0; height: var(--bar); background: #000; }
+  #barTop { top: 0; }
+  #barBottom { bottom: 0; }
+  #stage { position: fixed; left: 0; right: 0; top: var(--bar); bottom: var(--bar); }
+  body.ready .bar { transition: height .5s cubic-bezier(.2,.8,.2,1); }
+  body.ready #stage { transition: top .5s cubic-bezier(.2,.8,.2,1), bottom .5s cubic-bezier(.2,.8,.2,1); }
   .line {
     position: absolute; left: 4vw; right: 4vw;
     text-align: center; white-space: pre; line-height: 1.25;
     paint-order: stroke fill;
+    font-synthesis: none;   /* 太さが1種類のフォントを、にじんだ偽の太字にしない */
   }
+  /* 黒帯の中に入れる行: 帯の高さの箱を作って、その真ん中に置く */
+  .line.inbar { height: var(--bar); display: flex; align-items: center; justify-content: center; }
   .idle, .wrap { display: inline-block; transform-origin: 50% 60%; }
   .ch { display: inline-block; transform-origin: 50% 70%; }
   #hint {
@@ -27,6 +35,8 @@
 </style>
 </head>
 <body>
+<div id="barTop" class="bar"></div>
+<div id="barBottom" class="bar"></div>
 <div id="stage"></div>
 <div id="hint">ダブルクリック / F キーで全画面</div>
 <script>
@@ -37,31 +47,94 @@ let currentKey = null;
 let currentEl = null;
 let settings = null;
 
+let hintTimer = 0;
+function showHint(text, ms = 4000) {
+  if (isPreview) return;
+  if (text) hint.textContent = text;
+  hint.style.opacity = text ? 1 : 0;
+  clearTimeout(hintTimer);
+  if (text) hintTimer = setTimeout(() => hint.style.opacity = 0, ms);
+}
 if (isPreview) hint.remove();
 else {
   document.body.classList.add('live');
-  setTimeout(() => hint.style.opacity = 0, 4000);
+  showHint(hint.textContent);
 }
 
+// ---------- 全画面 ----------
+// 操作画面で選んだディスプレイを探すため、許可済みなら画面一覧を先に取っておく
+// （ここでは許可ダイアログを出さない。許可は操作画面側で取る）
+let screenDetails = null;
+if (!isPreview && 'getScreenDetails' in window) {
+  (async () => {
+    try {
+      const p = await navigator.permissions.query({ name: 'window-management' });
+      if (p.state === 'granted') screenDetails = await window.getScreenDetails();
+    } catch (e) {}
+  })();
+}
+let wantFs = null;     // 全画面を頼まれたが、まだ入れていないときの出力先
+let fsAskedAt = 0;
+
+function findScreen(rect) {
+  if (!rect || !screenDetails) return null;
+  return screenDetails.screens.find(s =>
+    s.left === rect.left && s.top === rect.top && s.width === rect.width && s.height === rect.height) || null;
+}
+// rect: 操作画面で選んだディスプレイ（なければ今ウィンドウがある画面で全画面）
+function enterFullscreen(rect) {
+  const sc = findScreen(rect);
+  if (document.fullscreenElement && (!sc || sc === screenDetails.currentScreen)) { wantFs = null; return; }
+  fsAskedAt = Date.now();
+  document.documentElement.requestFullscreen(sc ? { screen: sc } : {}).then(
+    () => { wantFs = null; showHint(''); },
+    () => {
+      // ブラウザの決まりで、クリックなどの操作なしには全画面にできないことがある
+      if (document.fullscreenElement) return;
+      wantFs = { rect };
+      showHint('この画面をクリックすると全画面になります（または操作画面の「全画面にする」）', 15000);
+    });
+}
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => {});
+  else enterFullscreen(wantFs && wantFs.rect);
 }
 if (!isPreview) {
-  document.addEventListener('dblclick', toggleFullscreen);
-  document.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') toggleFullscreen(); });
+  document.addEventListener('click', () => { if (wantFs && !document.fullscreenElement) enterFullscreen(wantFs.rect); });
+  // 上のクリックで全画面に入った直後のダブルクリックで、すぐ解除されないように
+  document.addEventListener('dblclick', () => { if (Date.now() - fsAskedAt > 800) toggleFullscreen(); });
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'f' || e.key === 'F') { toggleFullscreen(); return; }
+    if (e.key === 'Escape') return;
+    // 出力ウィンドウにフォーカスが残っていても、操作画面のキー（次/前/消す）が効くように送る
+    toParent({ type: 'key', key: e.key, code: e.code });
+    e.preventDefault();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) { wantFs = null; showHint(''); }
+    report('alive');
+  });
 }
 
 // ---------- 見た目 ----------
 function applyStyle(el, s) {
   el.style.color = s.color;
-  el.style.fontFamily = s.font;
+  el.style.fontFamily = fontFamily(s.font);
   el.style.fontWeight = s.weight;
   el.style.fontSize = s.size + 'vh';
   el.style.webkitTextStroke = (s.stroke / 100 * 2) + 'em ' + s.strokeColor;
   el.style.letterSpacing = s.spacing + 'em';
   el.style.top = el.style.bottom = el.style.transform = '';
-  if (s.position === 'top') el.style.top = s.margin + 'vh';
+  // 黒帯ONのとき、上・下の歌詞は帯の中に入れる（中央・自由の歌詞は絵の中のまま）
+  const inBar = !!s.letterbox && barHeight(s) > 0 && (s.position === 'top' || s.position === 'bottom');
+  el.classList.toggle('inbar', inBar);
+  if (inBar) {
+    // #stage は帯の内側なので、帯の高さぶん外へ出すと帯にぴったり重なる
+    if (s.position === 'top') el.style.top = 'calc(var(--bar) * -1)';
+    else el.style.bottom = 'calc(var(--bar) * -1)';
+  }
+  else if (s.position === 'top') el.style.top = s.margin + 'vh';
   else if (s.position === 'center') { el.style.top = '50%'; el.style.transform = 'translateY(-50%)'; }
   else if (s.position === 'free') {
     // 高さ 0 = 画面の一番下、100 = 一番上。どの値でも文字が画面からはみ出さない
@@ -70,14 +143,28 @@ function applyStyle(el, s) {
   }
   else el.style.bottom = s.margin + 'vh';
 }
+// 黒帯1本の高さ(px)。CSS の --bar と同じ式（出入りのアニメ中でも最終の高さが分かるよう計算で出す）
+function barRatio(s) {
+  const r = Number(s && s.letterboxRatio);
+  return r >= 1 && r <= 5 ? r : 21 / 9;
+}
+function barHeight(s) {
+  return Math.max(0, (window.innerHeight - window.innerWidth / barRatio(s)) / 2);
+}
 
-// 長い行は横幅に収まるまで縮小
+// 長い行は横幅に収まるまで縮小。黒帯の中の行は、帯の高さにも収める
 function fit(el, s) {
   const inner = el.firstChild;
   if (!inner) return;
+  let size = s.size;
   const avail = el.clientWidth;
-  const w = inner.getBoundingClientRect().width;
-  if (w > avail && w > 0) el.style.fontSize = (s.size * avail / w * 0.98) + 'vh';
+  const w = inner.offsetWidth;   // 脈打つ・ドン！などの拡大中でも、元の幅で測る
+  if (w > avail && w > 0) { size *= avail / w * 0.98; el.style.fontSize = size + 'vh'; }
+  if (el.classList.contains('inbar')) {
+    const availH = barHeight(s) * 0.8;   // 帯の上下に少し余白を残す
+    const h = inner.offsetHeight;
+    if (h > availH && h > 0) el.style.fontSize = (size * availH / h) + 'vh';
+  }
 }
 
 // .line > .idle（ループの動き）> .wrap（登場/退場）> .ch（1文字ずつ）
@@ -194,10 +281,20 @@ function restartIdle(el, s) {
 }
 
 // ---------- 描画 ----------
+let lastSeq = 0;
 function render(msg) {
+  // 同じ内容が2つの経路（postMessage / BroadcastChannel）で届くので、古いもの・重複は捨てる
+  if (msg.seq != null) {
+    if (msg.seq <= lastSeq) return;
+    lastSeq = msg.seq;
+  }
   const prevSettings = settings;
   settings = msg.settings;
   document.body.style.background = settings.bg;
+  document.body.classList.toggle('letterbox', !!settings.letterbox);
+  document.body.style.setProperty('--ratio', barRatio(settings));
+  // 最初の1回は黒帯をアニメーションさせない（開き直したときに動いて見えないように）
+  if (!prevSettings) requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('ready')));
   if (msg.replay) currentKey = null;
 
   if (msg.key === currentKey && currentEl) {
@@ -228,26 +325,42 @@ function render(msg) {
   stage.appendChild(el);
   fit(el, settings);
   currentEl = el;
-  animIn(el, settings).then(() => { if (currentEl === el) startIdle(el, settings); });
+  // 登場中に設定が変わっていても二重に動かないよう、その時点の設定で掛け直す
+  animIn(el, settings).then(() => { if (currentEl === el) restartIdle(el, el._settings); });
 }
 
-window.addEventListener('message', e => {
-  if (e.data && e.data.type === 'render') render(e.data);
-});
+function onMessage(d) {
+  if (!d) return;
+  if (d.type === 'render') render(d);
+  else if (d.type === 'fullscreen' && !isPreview) enterFullscreen(d.screen);
+  else if (d.type === 'exitFullscreen' && !isPreview) { wantFs = null; if (document.fullscreenElement) document.exitFullscreen(); }
+}
+window.addEventListener('message', e => onMessage(e.data));
 function refit() {
-  if (currentEl && settings) { applyStyle(currentEl, settings); fit(currentEl, settings); }
+  if (currentEl) { applyStyle(currentEl, currentEl._settings); fit(currentEl, currentEl._settings); }
 }
 window.addEventListener('resize', refit);
-// フォントは先に読み込み、読み込み後に幅を測り直す
+// 同梱フォントを先に全部読んでおく（初めて使う行で、別のフォントが一瞬見えたり幅がずれたりしないように）
+LYRIC_FONTS.forEach(f => document.fonts.load('900 16px ' + f.family).catch(() => {}));
 document.fonts.addEventListener('loadingdone', refit);
-document.fonts.load('10px "叛逆明朝"', '叛').catch(() => {});
 
 // 操作画面に接続を知らせる（再読み込みしても復帰できる）
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('lyric-cue') : null;
-if (bc) bc.onmessage = e => { if (e.data && e.data.type === 'render') render(e.data); };
+if (bc) bc.onmessage = e => onMessage(e.data);
 const parentWin = window.opener || (window.parent !== window ? window.parent : null);
-if (parentWin) parentWin.postMessage({ type: 'hello', preview: isPreview }, '*');
-if (bc) bc.postMessage({ type: 'hello', preview: isPreview });
+// 操作画面へ送る。直接届く相手がいればそちらだけ（キーが2回届かないように）
+function toParent(m) {
+  try { if (parentWin && !parentWin.closed) { parentWin.postMessage(m, '*'); return; } } catch (e) {}
+  if (bc) bc.postMessage(m);
+}
+function report(type) {
+  const m = { type, preview: isPreview, fullscreen: !!document.fullscreenElement };
+  try { if (parentWin && !parentWin.closed) parentWin.postMessage(m, '*'); } catch (e) {}
+  if (bc) bc.postMessage(m);
+}
+report('hello');
+// 生存報告（操作画面を再読み込みしても「接続中」に戻れる）
+if (!isPreview) setInterval(() => report('alive'), 1000);
 </script>
 </body>
 </html>

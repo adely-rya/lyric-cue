@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>LYRIC CUE - 操作画面</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<script src="fonts/fonts.js"></script>
 <style>
   :root { --bg:#16181d; --panel:#1f232a; --line:#333a45; --text:#e8eaee; --dim:#8a93a3; --accent:#ff3d7f; --ok:#3ddc84; }
   * { box-sizing: border-box; }
@@ -71,14 +73,25 @@
   #songs li .badge { margin-left:auto; font-size:11px; padding:0 6px; border-radius:8px; background:#3a2a10; color:#ffc46b; align-self:center; }
   #songs li.active .badge { background:rgba(255,255,255,.25); color:#fff; }
   input[type=range] { padding:0; }
+  header select { width:auto; max-width:300px; }
+  header .check { margin:0; font-size:13px; white-space:nowrap; }
+  header input[type=number] { width:58px; text-align:center; }
+  header .ratio { display:flex; align-items:center; gap:4px; color:var(--dim); }
 </style>
 </head>
 <body>
 <header>
   <h1>LYRIC CUE</h1>
+  <select id="screenSel" title="出力先ディスプレイ" hidden></select>
+  <button id="detectScreens" title="つないであるディスプレイの一覧を出します（初回はChromeの許可が出ます）" hidden>出力先ディスプレイを選ぶ</button>
   <button id="openOut" class="primary">出力ウィンドウを開く</button>
   <span id="outStatus">出力: 未接続</span>
   <button id="fileBtn">ファイル保存</button>
+  <label class="check" title="出力の上下に黒帯を入れて横長（シネスコ風）にします。位置が「下」「上」の歌詞は黒帯の中に出ます"><input type="checkbox" id="letterbox"> 黒帯</label>
+  <span class="ratio" title="黒帯を入れたあとの絵の比率（横 : 縦）。横が大きいほど横長＝帯が太くなります。例: 21 : 9、2.39 : 1">
+    <input type="number" id="lbW" min="1" max="100" step="any" aria-label="比率の横"> :
+    <input type="number" id="lbH" min="1" max="100" step="any" aria-label="比率の縦">
+  </span>
   <span class="keys">次: Space / → / PgDn　前: ← / PgUp　消す: B / .　曲: ↑ ↓</span>
 </header>
 <main>
@@ -141,7 +154,7 @@
     <div id="editTarget" class="editTarget"></div>
     <label class="check"><input type="checkbox" id="perSong"> この曲だけの見た目・動きにする</label>
     <div class="row"><button id="copyToAll" hidden>この曲の設定を全曲共通にコピー</button></div>
-    <p class="hint">チェックを入れると、今の共通設定をコピーしてこの曲専用に編集できます。背景色は抜けを安定させるため、いつも全曲共通です。</p>
+    <p class="hint">チェックを入れると、今の共通設定をコピーしてこの曲専用に編集できます。背景色と黒帯（画面上の「黒帯」）は、いつも全曲共通です。</p>
     <div class="setting"><label>背景</label>
       <div class="pair">
         <select data-setting="bgPreset" style="flex:1">
@@ -163,17 +176,12 @@
     <div class="setting"><label>高さ</label><div class="pair"><input type="range" min="0" max="100" step="0.5" data-setting="height" title="0 = 一番下、100 = 一番上。動かすと位置が「自由」になります"><output></output></div></div>
     <div class="setting"><label>端からの距離</label><div class="pair"><input type="range" title="位置が「下」「上」のときに使います" min="0" max="40" step="1" data-setting="margin"><output></output></div></div>
     <div class="setting"><label>フォント</label>
-      <select data-setting="font">
-        <option value='"Noto Sans JP","Yu Gothic","Meiryo",sans-serif'>ゴシック</option>
-        <option value='"Noto Serif JP","Yu Mincho","MS Mincho",serif'>明朝</option>
-        <option value='"叛逆明朝","Hangyaku","Noto Serif JP","Yu Mincho","MS Mincho",serif'>叛逆明朝</option>
-        <option value='"M PLUS Rounded 1c","Kosugi Maru","HG丸ｺﾞｼｯｸM-PRO",sans-serif'>丸ゴシック</option>
-        <option value='"BIZ UDPGothic","Meiryo",sans-serif'>UDゴシック</option>
-      </select>
+      <select data-setting="font"></select>
     </div>
     <div class="setting"><label>太さ</label>
       <select data-setting="weight"><option value="400">標準</option><option value="700">太字</option><option value="900">極太</option></select>
     </div>
+    <p class="hint">「太さ」が効くのは「ゴシック（標準）」だけです。ほかのフォントは太さが決まっているので、太く見せたいときは「フチの太さ」を上げてください。</p>
     <div class="setting"><label>字間</label><div class="pair"><input type="range" min="-0.1" max="0.4" step="0.01" data-setting="spacing"><output></output></div></div>
     <p class="hint">クロマキーで抜くときは、文字の色にグリーン系を使わず、フチを付けると輪郭がきれいに抜けます。</p>
 
@@ -235,9 +243,10 @@
 const STORE_KEY = 'lyricCue.v1';
 const DEFAULT_SETTINGS = {
   bgPreset: '#00ff00', bg: '#00ff00', color: '#ffffff', strokeColor: '#1a1030', stroke: 5,
-  size: 9, position: 'bottom', margin: 8, height: 20, font: '"Noto Sans JP","Yu Gothic","Meiryo",sans-serif',
+  size: 9, position: 'bottom', margin: 8, height: 20, font: 'noto',
   weight: '900', spacing: 0.04, fade: 400,
   anim: 'slideUp', animOut: 'fade', idle: 'none', stagger: 40, bpm: 120,
+  letterbox: false, letterboxW: 21, letterboxH: 9, letterboxRatio: 21 / 9,   // Ratio = W ÷ H（出力側が使う）
 };
 const DEFAULT_SONGS = [
   { title: '好きすぎて滅！', lyrics: '' },
@@ -247,14 +256,33 @@ const DEFAULT_SONGS = [
   { title: '動作テスト用', lyrics: '# イントロ\n---\n# テスト\nこれは動作確認用のサンプルです\n1行が1回の表示になります\n2行に分けたいときは / こう書きます\nとても長い行は画面の横幅に収まるように自動で文字が小さくなります、こんなふうに\n{anim=charPop color=#ffd400} この行だけ黄色でポップ\n# 盛り上がり {anim=slam idle=pulse}\nこの見出しの下は全部ドン！で出て\nビートで脈打ちます\n{anim=charDrop} 行の設定は見出しより優先\n---\nおしまい' },
 ];
 
+// フォントの選択肢（fonts/fonts.js の一覧から作る。対応OSでは選択肢もそのフォントで表示される）
+{
+  const sel = document.querySelector('select[data-setting="font"]');
+  for (const f of LYRIC_FONTS) {
+    const o = new Option(f.label, f.key);
+    o.style.fontFamily = f.family + ',' + f.fallback;
+    sel.add(o);
+  }
+}
+// 昔の保存データのフォント指定を今の形に直す
+function migrateFonts(st) {
+  st.settings.font = fontKey(st.settings.font);
+  st.songs.forEach(s => { if (s.settings && 'font' in s.settings) s.settings.font = fontKey(s.settings.font); });
+}
+
 let state = load();
 // ファイルとの同期の記録。seen = 最後に確認したファイルの内容、dirty = まだファイルに書いていない変更
 const sync = { settingsSeen: null, lyricsSeen: {}, dirtySettings: false, dirtyLyrics: {}, ...state.sync };
 delete state.sync;
 applyLyricsFile(state);
 applySettingsFile(state);
+migrateFonts(state);
 let lastSettings = JSON.stringify(settingsData(state));
 let outWin = null;
+let seq = 0;
+// 出力側で重複・順番の入れ替わりを見分けるための通し番号
+const stamp = m => { seq = Math.max(seq + 1, Date.now()); m.seq = seq; return m; };
 const preview = document.getElementById('preview');
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('lyric-cue') : null;
 
@@ -264,6 +292,7 @@ function load() {
     if (s && Array.isArray(s.songs) && s.songs.length) {
       s.settings = { ...DEFAULT_SETTINGS, ...s.settings };
       s.sync = s.sync || { dirtySettings: true };  // この機能より前の設定は、まだファイルにない変更として扱う
+      migrateFonts(s);
       s.cueIdx = -1; s.blank = false;   // 起動時は必ず何も出さない状態から
       s.songIdx = Math.min(s.songIdx || 0, s.songs.length - 1);
       if (!s.setlistV) addNewSongs(s);
@@ -564,8 +593,8 @@ function currentText() {
   return cues[state.cueIdx].text;
 }
 
-// 背景は抜けを安定させるため常に全曲共通
-const GLOBAL_ONLY = ['bg', 'bgPreset'];
+// 背景と黒帯は常に全曲共通
+const GLOBAL_ONLY = ['bg', 'bgPreset', 'letterbox', 'letterboxW', 'letterboxH', 'letterboxRatio'];
 // 今の曲で実際に使う設定（曲ごとの設定があればそれを優先）
 function effective() {
   const own = song().settings;
@@ -581,12 +610,12 @@ function editTarget(key) {
 }
 
 function send() {
-  const msg = {
+  const msg = stamp({
     type: 'render',
     text: currentText(),
     key: [state.songIdx, state.cueIdx, state.blank].join(':'),
     settings: cueSettings(parsed().cues[state.cueIdx]),
-  };
+  });
   if (outWin && !outWin.closed) outWin.postMessage(msg, '*');
   if (preview.contentWindow) preview.contentWindow.postMessage(msg, '*');
   if (bc) bc.postMessage(msg);
@@ -742,6 +771,14 @@ function renderSettings() {
     : '編集中：全曲共通の設定';
   document.getElementById('editTarget').className = own ? 'editTarget own' : 'editTarget';
   document.getElementById('copyToAll').hidden = !own;
+  document.getElementById('letterbox').checked = !!state.settings.letterbox;
+  renderRatio();
+}
+// 黒帯の比率（横 : 縦）。入力中の欄は書き換えない
+function renderRatio() {
+  const w = document.getElementById('lbW'), h = document.getElementById('lbH');
+  if (document.activeElement !== w) w.value = state.settings.letterboxW;
+  if (document.activeElement !== h) h.value = state.settings.letterboxH;
 }
 
 // ---------- イベント ----------
@@ -749,20 +786,52 @@ document.getElementById('nextBtn').onclick = next;
 document.getElementById('prevBtn').onclick = prev;
 document.getElementById('blankBtn').onclick = toggleBlank;
 
+const prevSong = () => selectSong(state.songIdx - 1);
+const nextSong = () => selectSong(state.songIdx + 1);
+const KEY_MAP = {
+  ' ': next, ArrowRight: next, PageDown: next, Enter: next,
+  ArrowLeft: prev, PageUp: prev, Backspace: prev,
+  b: toggleBlank, B: toggleBlank, '.': toggleBlank,
+  ArrowUp: prevSong, ArrowDown: nextSong,
+};
+// 日本語入力がオンだと key が "Process" になるので、キーの位置（code）でも受ける
+const CODE_MAP = { Space: next, KeyB: toggleBlank, Period: toggleBlank, NumpadEnter: next, NumpadDecimal: toggleBlank };
+function runKey(key, code) {
+  const fn = KEY_MAP[key] || ((key === 'Process' || key === 'Unidentified') ? CODE_MAP[code] : null);
+  if (fn) fn();
+  return !!fn;
+}
 document.addEventListener('keydown', e => {
   if (e.target.matches('input, textarea, select')) {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
-  const map = {
-    ' ': next, ArrowRight: next, PageDown: next, Enter: next,
-    ArrowLeft: prev, PageUp: prev, Backspace: prev,
-    b: toggleBlank, B: toggleBlank, '.': toggleBlank,
-    ArrowUp: () => selectSong(state.songIdx - 1),
-    ArrowDown: () => selectSong(state.songIdx + 1),
-  };
-  const fn = map[e.key];
-  if (fn) { e.preventDefault(); fn(); }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;   // Cmd+← などブラウザの操作は邪魔しない
+  if (runKey(e.key, e.code)) e.preventDefault();
+});
+// ボタンやチェックボックスにフォーカスが残ると、Space がそのボタンを押してしまったり
+// キー操作が効かなくなったりするので、押したらすぐ外す
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
+document.addEventListener('change', e => { if (e.target.matches('input[type=checkbox]')) e.target.blur(); });
+
+document.getElementById('letterbox').addEventListener('change', e => {
+  state.settings.letterbox = e.target.checked;
+  save(); send();
+});
+['lbW', 'lbH'].forEach(id => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => {
+    const w = Number(document.getElementById('lbW').value), h = Number(document.getElementById('lbH').value);
+    // 入力途中の空欄や、ありえない比率（縦長・極端な横長）は無視して前の値のまま
+    if (!(w > 0 && h > 0) || w / h < 1 || w / h > 5) return;
+    Object.assign(state.settings, { letterboxW: w, letterboxH: h, letterboxRatio: w / h });
+    save(); send();
+  });
+  // 2つの欄の外へ出たとき、無効な入力のままなら今の値に戻す
+  // （横→縦と続けて打つ途中は戻さない。2.39 : 1 のように両方変えるとき、途中は無効な比率になるため）
+  el.addEventListener('blur', e => { if (!el.parentElement.contains(e.relatedTarget)) renderRatio(); });
+  // Enter で確定して欄を出る（そのあと Space などのキー操作が効くように）
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
 });
 
 document.getElementById('titleInput').addEventListener('input', e => {
@@ -910,16 +979,20 @@ document.getElementById('replayBtn').onclick = () => {
   const { cues } = parsed();
   previewCue(cues[state.cueIdx] && !cues[state.cueIdx].blank ? cues[state.cueIdx] : cues.find(c => !c.blank));
 };
+let previewTimers = [];
 function previewCue(cue) {
   const text = cue && !cue.blank ? cue.text : 'サンプル テキスト';
   const s = cueSettings(cue);
-  preview.contentWindow.postMessage({ type: 'render', text: '', key: 'replay-clear', settings: s }, '*');
-  setTimeout(() => {
-    preview.contentWindow.postMessage({ type: 'render', text, key: 'replay', replay: true, settings: s }, '*');
-  }, s.animOut === 'none' ? 0 : s.fade * 0.8 + 100);
-  // 少し後で本番と同じ状態に戻す
-  setTimeout(send, s.fade * 2 + 2500);
-};
+  previewTimers.forEach(clearTimeout);   // 連打しても前の試し再生が後から割り込まないように
+  preview.contentWindow.postMessage(stamp({ type: 'render', text: '', key: 'replay-clear', settings: s }), '*');
+  previewTimers = [
+    setTimeout(() => {
+      preview.contentWindow.postMessage(stamp({ type: 'render', text, key: 'replay', replay: true, settings: s }), '*');
+    }, s.animOut === 'none' ? 0 : s.fade * 0.8 + 100),
+    // 少し後で本番と同じ状態に戻す
+    setTimeout(send, s.fade * 2 + 2500),
+  ];
+}
 
 // TAPでBPM
 let taps = [];
@@ -976,6 +1049,7 @@ document.getElementById('importFile').onchange = async e => {
       return out;
     });
     state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+    migrateFonts(state);
     state.songs.forEach(lyricsEdited);
     state.songIdx = 0; state.cueIdx = -1; state.blank = false;
     renderEditor(); renderSettings(); update();
@@ -983,25 +1057,146 @@ document.getElementById('importFile').onchange = async e => {
   e.target.value = '';
 };
 
-document.getElementById('openOut').onclick = () => {
-  outWin = window.open('output.html', 'lyricOutput', 'popup,width=960,height=540');
+// ---------- 出力ウィンドウ・出力先ディスプレイ ----------
+const SCREEN_KEY = 'lyricCue.screen';
+const screenSel = document.getElementById('screenSel');
+const detectBtn = document.getElementById('detectScreens');
+const openBtn = document.getElementById('openOut');
+const canPickScreen = 'getScreenDetails' in window;   // Chrome / Edge
+let screenDetails = null;
+let outFullscreen = false;
+let lastAlive = 0;       // 出力側から最後に生存報告が来た時刻
+let pendingFs = false;   // 開いた出力ウィンドウが準備できたら全画面を頼む
+
+const screenId = s => [s.label, s.left, s.top, s.width, s.height].join('|');
+const outAlive = () => !!(outWin && !outWin.closed);
+function targetScreen() {
+  if (!screenDetails) return null;
+  return screenDetails.screens.find(s => screenId(s) === screenSel.value) || null;
+}
+
+function renderScreens() {
+  const saved = localStorage.getItem(SCREEN_KEY);
+  screenSel.innerHTML = '';
+  screenSel.add(new Option('ウィンドウで開く（手で移動）', 'window'));
+  if (screenDetails) {
+    screenDetails.screens.forEach((s, i) => {
+      const here = s === screenDetails.currentScreen ? '・この画面' : '';
+      screenSel.add(new Option(`${i + 1}: ${s.label || 'ディスプレイ'}（${s.width}×${s.height}${here}）`, screenId(s)));
+    });
+    const values = [...screenSel.options].map(o => o.value);
+    if (saved && values.includes(saved)) screenSel.value = saved;
+    else {
+      // 前回の出力先が見つからなければ、操作画面がない方のディスプレイを選ぶ
+      const ext = screenDetails.screens.find(s => s !== screenDetails.currentScreen);
+      screenSel.value = ext ? screenId(ext) : 'window';
+    }
+  }
+  screenSel.hidden = !screenDetails;
+  detectBtn.hidden = !canPickScreen || !!screenDetails;
+  updateOutUi();
+}
+
+// askPermission=false のときは、すでに許可済みの場合だけ一覧を出す（勝手に許可ダイアログを出さない）
+async function loadScreens(askPermission) {
+  if (!canPickScreen || screenDetails) return;
+  try {
+    if (!askPermission) {
+      const p = await navigator.permissions.query({ name: 'window-management' });
+      if (p.state !== 'granted') { renderScreens(); return; }
+    }
+    screenDetails = await window.getScreenDetails();
+    // ケーブルの抜き差しや、操作画面を別のディスプレイへ動かしたときに一覧を作り直す
+    screenDetails.addEventListener('screenschange', renderScreens);
+    screenDetails.addEventListener('currentscreenchange', renderScreens);
+  } catch (e) {
+    if (askPermission) alert('ディスプレイの一覧を取得できませんでした。\nChrome のアドレスバー左のアイコン →「ウィンドウの管理」を許可してください。\n（index.html をファイルから直接開いている場合は、README の「ディスプレイを選んで全画面」を見てください）');
+  }
+  renderScreens();
+}
+
+// 出力ウィンドウに全画面を頼む。クリックした瞬間なら、その「操作した権利」を出力側へ渡せる
+function askFullscreen(s) {
+  if (!outAlive()) return;
+  const msg = { type: 'fullscreen', screen: s ? { left: s.left, top: s.top, width: s.width, height: s.height } : null };
+  try {
+    outWin.postMessage(msg, { targetOrigin: location.origin, delegate: 'fullscreen' });
+  } catch (e) {
+    // 権利を渡せなかった（操作から時間が経った / file:// で開いている）。出力側がクリックを案内する
+    outWin.postMessage(msg, '*');
+  }
+}
+
+function openOutput() {
+  const s = targetScreen();
+  if (!outAlive()) {
+    const features = s
+      ? `popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight},fullscreen`
+      : 'popup,width=960,height=540';
+    outWin = window.open('output.html', 'lyricOutput', features);
+    if (!outWin) { alert('出力ウィンドウを開けませんでした。Chrome のポップアップブロックを解除してください。'); return; }
+    pendingFs = !!s;
+  } else if (outFullscreen) {
+    outWin.postMessage({ type: 'exitFullscreen' }, '*');
+  } else if (s) {
+    askFullscreen(s);
+  } else {
+    outWin.focus();
+  }
+  updateOutUi();
+}
+openBtn.onclick = openOutput;
+detectBtn.onclick = () => loadScreens(true);
+screenSel.onchange = () => {
+  localStorage.setItem(SCREEN_KEY, screenSel.value);
+  // 出力中に出力先を変えたら、そのディスプレイへ移す
+  const s = targetScreen();
+  if (outAlive() && s) askFullscreen(s);
+  screenSel.blur();
+  updateOutUi();
 };
 
-// 出力側（再読み込み含む）から hello が来たら現在の状態を送り直す
-window.addEventListener('message', e => {
-  if (e.data && e.data.type === 'hello') {
-    if (!e.data.preview && e.source) outWin = e.source;
-    send();
-  }
-});
-if (bc) bc.onmessage = e => { if (e.data && e.data.type === 'hello') send(); };
-
-setInterval(() => {
-  const on = outWin && !outWin.closed;
+function updateOutUi() {
+  const win = outAlive();
+  if (!win) outFullscreen = false;
+  const on = win || Date.now() - lastAlive < 3500;
   const el = document.getElementById('outStatus');
   el.className = on ? 'on' : '';
-  el.textContent = on ? '出力: 接続中' : '出力: 未接続';
-}, 1000);
+  el.textContent = !on ? '出力: 未接続' : outFullscreen ? '出力: 全画面で表示中' : '出力: 接続中（ウィンドウ）';
+  openBtn.textContent = !win ? (targetScreen() ? '選んだディスプレイに出力' : '出力ウィンドウを開く')
+    : outFullscreen ? '全画面を解除'
+    : targetScreen() ? '全画面にする' : '出力ウィンドウを前に出す';
+}
+
+// 出力側から届くもの: hello（開いた・再読み込みした）/ alive（1秒ごとの生存報告）/ key（出力側で押されたキー）
+function onOutMessage(d, source) {
+  if (!d || d.preview && d.type !== 'hello') return;
+  if (d.type === 'hello') {
+    if (!d.preview) {
+      if (source) outWin = source;
+      lastAlive = Date.now(); outFullscreen = !!d.fullscreen;
+    }
+    send();
+    if (!d.preview && pendingFs) {
+      pendingFs = false;
+      if (!d.fullscreen) askFullscreen(targetScreen());
+    }
+  } else if (d.type === 'alive') {
+    const isNew = source && outWin !== source;   // 操作画面を再読み込みした後など
+    if (source) outWin = source;
+    lastAlive = Date.now(); outFullscreen = !!d.fullscreen;
+    if (isNew) send();
+  } else if (d.type === 'key') {
+    runKey(d.key, d.code);
+    return;
+  } else return;
+  updateOutUi();
+}
+window.addEventListener('message', e => onOutMessage(e.data, e.source));
+if (bc) bc.onmessage = e => onOutMessage(e.data, null);
+
+setInterval(updateOutUi, 1000);
+loadScreens(false);
 
 window.addEventListener('beforeunload', e => {
   if (outWin && !outWin.closed) { e.preventDefault(); e.returnValue = ''; }
